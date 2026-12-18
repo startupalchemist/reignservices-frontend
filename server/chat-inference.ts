@@ -1,3 +1,4 @@
+import { createChatGate } from "./chat-gate";
 import OpenAI from "openai";
 import { isPrivateInferenceUrl } from "./private-inference-url";
 
@@ -17,9 +18,14 @@ export function getChatInference() {
   if (!client) client = new OpenAI({
     baseURL,
     apiKey: process.env.REIGN_LOCAL_CHAT_API_KEY || "local",
-    timeout: 90000,
+    timeout: 35000,
     maxRetries: 0,
     fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
   });
   return client;
+}
+
+const gate=createChatGate();
+export function localCompletion(inference:typeof getChatInference,params:OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming) {
+  return gate(()=>inference().chat.completions.create(params,{signal:AbortSignal.timeout(35000),timeout:35000,maxRetries:0}));
 }
