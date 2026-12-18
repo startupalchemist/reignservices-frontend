@@ -5,7 +5,8 @@ import { pool } from "./db";
 import {agentTools,actionFromTool} from "./agent-tools";
 import {parseModelJson} from "./model-json";
 import { contextGraph } from "./reign-context";
-import { chatModel, getChatInference } from "./chat-inference";
+import { chatModel, getChatInference, localCompletion } from "./chat-inference";
+import { customerRecordReply, staffRecordReply } from "./chat-record-replies";
 import { localChatMessages } from "./local-chat-context";
 import { executeAction, handled, staff, employees, authorizeAction, fail, audit } from "./reign-operations";
 
@@ -27,7 +28,7 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
     const messages=history.parse(req.body.messages);
     const graph=await contextGraph();
     try{
-      const result=await inference().chat.completions.create({
+      const result=await localCompletion(inference,{
         model:chatModel(),max_tokens:220,
         messages:localChatMessages("You are Reign Services' AI project advisor. Use active services and business facts. Ask one useful question. Offer a free consultation at /contact. Never invent prices, availability or bookings.",messages,{
           business:graph.business,consultation:graph.consultation,
@@ -38,7 +39,7 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
       if(!reply) throw new Error("Empty inference");
       res.json({reply,contextVersion:graph.version,consultation:graph.consultation,fallback:false});
     }catch{
-      res.json({reply:"Our advisor is temporarily unavailable. You can still request a free consultation, and our team will help with your project.",contextVersion:graph.version,consultation:graph.consultation,fallback:true});
+      res.json({reply:customerRecordReply(messages[messages.length-1].content,graph.services),contextVersion:graph.version,consultation:graph.consultation,fallback:true});
     }
   }));
   app.post("/api/operations/agent",...employees,limiter(6,60000),handled(async(req,res)=>{
@@ -55,7 +56,8 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
     const tools={leads:leads.rows,proposals:proposals.rows,measurements:measurements.rows,contacts:crm,deals,projects,tasks};
     if(inference===getChatInference) {
       // Native tool calls are unreliable on this local model. Changes remain in the reviewed workspace controls.
-      const result=await inference().chat.completions.create({
+      try {
+      const result=await localCompletion(inference,{
         model:chatModel(),max_tokens:220,
         messages:localChatMessages("You are Reign's internal AI advisor. Answer from supplied records. Context may be partial. Never claim to change records. Staff use workspace controls for changes.",messages,{
           business:graph.business,consultation:graph.consultation,
@@ -64,7 +66,10 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
       });
       const reply=result.choices[0]?.message.content?.trim();
       if(!reply) fail("Local chat returned an empty response.",503);
-      return res.json({reply,pending:[],contextVersion:graph.version});
+      return res.json({reply,pending:[],contextVersion:graph.version,fallback:false});
+      } catch {
+        return res.json({reply:staffRecordReply(messages[messages.length-1].content,tools),pending:[],contextVersion:graph.version,fallback:true});
+      }
     }
     const result=await inference().chat.completions.create({
       model:chatModel(),tools:req.user!.role==="editor"?agentTools.filter(t=>["create_proposal","update_proposal","create_measurement"].includes(t.function.name)):agentTools,tool_choice:"auto",max_completion_tokens:3000,
