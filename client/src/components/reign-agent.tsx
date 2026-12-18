@@ -34,7 +34,7 @@ export function AgentConversation({staff=false,canManage=true}:{staff?:boolean;c
   catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  return <section aria-label={staff?"Staff assistant":"Reign project advisor"} className="space-y-3">
- <p className="text-sm text-zinc-300">{staff?(canManage?"Ask about your CRM, projects, and services, or prepare a pricing, CMS, measurement, or draft-proposal change. Review each proposed action before applying it.":"Ask about contacts, follow-ups, deals, or project tasks, and prepare draft proposals or measurements. An administrator approves pricing and issues customer bids."):"Tell us about your project. We’ll help you explore our services and request a free consultation."}</p>
+ <p className="text-sm text-zinc-300">{staff?(canManage?"Ask about your CRM, projects, and services. Use the workspace controls to make and review changes.":"Ask about contacts, follow-ups, deals, or project tasks. Use the workspace controls for draft proposals and measurements. An administrator approves pricing and issues customer bids."):"Tell us about your project. We’ll help you explore our services and request a free consultation."}</p>
  <div aria-live="polite" className="space-y-3 max-h-[55dvh] overflow-y-auto">
  {!staff&&<p className="bg-violet-950/30 rounded p-3 text-sm"><strong>Reign advisor: </strong>Hi! I’m Reign’s AI project advisor. I can help you explore renovation services and request a free consultation. What are you planning?</p>}
  {messages.map((m,i)=><p key={i} className={m.role==="user"?"bg-white/10 rounded p-3 text-sm whitespace-pre-wrap":"bg-violet-950/30 rounded p-3 text-sm whitespace-pre-wrap"}><strong>{m.role==="user"?"You":"Reign"}: </strong>{m.content}</p>)}
