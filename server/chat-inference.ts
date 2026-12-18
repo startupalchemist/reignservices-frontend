@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { isPrivateInferenceUrl } from "./private-inference-url";
 
 export function chatModel() {
-  const model = process.env.REIGN_LOCAL_CHAT_MODEL?.trim();
+  const model = process.env.REIGN_LOCAL_CHAT_MODEL?.trim() || "llama-3.2-1b-records";
   if (!model) throw Object.assign(new Error("Local chat model is not configured"), { status: 503 });
   return model;
 }
@@ -17,7 +17,7 @@ export function getChatInference() {
   if (!client) client = new OpenAI({
     baseURL,
     apiKey: process.env.REIGN_LOCAL_CHAT_API_KEY || "local",
-    timeout: 45000,
+    timeout: 90000,
     maxRetries: 0,
     fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
   });
