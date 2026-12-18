@@ -100,3 +100,29 @@ test("Mapbox export keeps its attribution strip above markup and tenant branding
  const svg=renderSitePlan(plan,{name:"Tenant",logo:null},null,"tenant");
  assert.match(svg,/clip-path="url\(#markup\)"/);assert.match(svg,/height="937"/);assert.match(svg,/Mapbox satellite/);assert.ok(!svg.includes("LaunchWorks"));assert.match(svg,/do not sum their areas/);
 });
+
+import {createChatGate} from "../server/chat-gate";
+import {customerRecordReply,staffRecordReply} from "../server/chat-record-replies";
+import {localChatMessages} from "../server/local-chat-context";
+
+test("Local chat queue releases after failure and rejects overflow",async()=>{
+  const gate=createChatGate(0,20);
+  let release!:()=>void;
+  const first=gate(()=>new Promise<void>(r=>{release=r;}));
+  await assert.rejects(gate(async()=>{}),/queue full/);
+  release(); await first;
+  await assert.rejects(gate(async()=>{throw Error("failed");}));
+  assert.equal(await gate(async()=>42),42);
+});
+test("Grounded fallback uses supplied services and staff records only",()=>{
+  assert.match(customerRecordReply("Do you offer patio work?",[{title:"Patio",slug:"patio",description:"Outdoor patio installation"}]),/Outdoor patio installation/);
+  assert.match(staffRecordReply("Show follow-ups",{contacts:[{name:"Test contact",next_follow_up_at:"2026-12-20"}]}),/Test contact/);
+  assert.match(staffRecordReply("Do something unknown",{}),/workspace records/);
+});
+test("Local context excludes unrelated staff records",()=>{
+  const messages=localChatMessages("Answer",[{role:"user",content:"Tell me about patio"}],{
+    business:{name:"Reign"},contacts:[{name:"Unrelated Person"}],services:[{title:"Patio",description:"Outdoor patio"}]
+  });
+  assert.match(String(messages[0].content),/Patio/);
+  assert.doesNotMatch(String(messages[0].content),/Unrelated Person/);
+});
