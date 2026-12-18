@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 type Turn={role:"user"|"assistant";content:string};
 const common=new Set(["what","where","when","does","have","with","that","this","your","from","about","please","show","tell","reign","the","and","for","are","you"]);
 function compact(value:unknown,depth=0):unknown {
+  if(value instanceof Date) return value.toISOString();
   if(typeof value==="string") return value.slice(0,350);
   if(value===null||typeof value!=="object") return value;
   if(depth>=3) return undefined;
