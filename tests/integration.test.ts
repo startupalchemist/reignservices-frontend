@@ -181,3 +181,61 @@ test("Mail configuration failures do not count as sent; attempted newsletters ca
  await pool.query("UPDATE newsletters SET status='review_required' WHERE id=$1",[r.data.id]);
  assert.equal((await call("/api/newsletters/"+r.data.id+"/send",{},admin)).status,409);
 });
+
+import {loadContextLibrary} from "../server/context-library";
+test("Versioned Reign context follows authorized CMS changes, preserves history and isolates private prices",async()=>{
+ const created=await call("/api/services",{title:"SACI pergola",slug:"saci-pergola",description:"Original context text",price:"PRIVATE-OLD",showPrice:false,isActive:true},admin);
+ assert.equal(created.status,201);
+ const id=created.data.id;
+ try {
+  const initial=await loadContextLibrary("public","SACI pergola price");
+  assert.match(initial.rendered,/Original context text/);
+  assert.doesNotMatch(initial.rendered,/PRIVATE-OLD/);
+  assert.match((await loadContextLibrary("staff","SACI pergola price")).rendered,/PRIVATE-OLD/);
+  const updated=await call("/api/services/"+id,{description:"Fresh context text",price:"PUBLISHED-NEW",showPrice:true},admin,"PATCH");
+  assert.equal(updated.status,200);
+  const fresh=await loadContextLibrary("public","SACI pergola price");
+  assert.match(fresh.rendered,/Fresh context text/);assert.match(fresh.rendered,/PUBLISHED-NEW/);
+  assert.doesNotMatch(fresh.rendered,/Original context text|PRIVATE-OLD/);
+  assert.notEqual(initial.manifest.hash,fresh.manifest.hash);
+  const history=await pool.query("SELECT id,previous_version_id,status,content_hash,actor_id,actor_role FROM reign_context_versions WHERE logical_id=$1 ORDER BY id",["service:"+id+":public"]);
+  assert.equal(history.rows.length,2);assert.equal(String(history.rows[1].previous_version_id),String(history.rows[0].id));
+  assert.equal(history.rows[1].actor_id,adminId);assert.equal(history.rows[1].actor_role,"admin");
+  assert.equal((await call("/api/services/"+id,{isActive:false},admin,"PATCH")).status,200);
+  assert.ok(!(await loadContextLibrary("public","SACI pergola")).manifest.sources.some(x=>x.logicalId==="service:"+id+":public"));
+ }finally{await call("/api/services/"+id,undefined,admin,"DELETE");}
+});
+test("Published blog versions become retrievable; drafts and unpublished versions never enter the current bundle",async()=>{
+ const draft=await call("/api/posts",{title:"SACI Zoysia guide",content:"Draft secret prototype",status:"draft"},admin);
+ assert.equal(draft.status,201);const id=draft.data.id;
+ try {
+  assert.doesNotMatch((await loadContextLibrary("public","Zoysia guide")).rendered,/Draft secret prototype/);
+  assert.equal((await call("/api/posts/"+id,{content:"Published Zoysia care guidance",status:"published"},admin,"PATCH")).status,200);
+  const current=await loadContextLibrary("public","Zoysia guide");
+  assert.match(current.rendered,/Published Zoysia care guidance/);
+  assert.ok(current.manifest.sources.some(s=>s.kind==="blog"&&s.observedAt));
+  assert.equal((await call("/api/posts/"+id,{status:"draft"},admin,"PATCH")).status,200);
+  assert.doesNotMatch((await loadContextLibrary("public","Zoysia guide")).rendered,/Published Zoysia care guidance/);
+ }finally{await call("/api/posts/"+id,undefined,admin,"DELETE");}
+});
+test("Published availability has a finite validity window; staff-only control and withdrawal are enforced",async()=>{
+ const snapshot={summary:"Next consultation window is Saturday morning; confirmation required.",validUntil:new Date(Date.now()+86400000).toISOString()};
+ assert.equal((await call("/api/reign/context/library")).status,401);
+ assert.equal((await call("/api/reign/context/availability",snapshot,editor,"PUT")).status,403);
+ assert.equal((await call("/api/reign/context/availability",snapshot,admin,"PUT")).status,200);
+ try{
+  const current=await loadContextLibrary("public","Consultation availability");
+  assert.match(current.rendered,/Saturday morning/);
+  assert.ok(current.manifest.sources.some(s=>s.kind==="availability"&&s.validUntil));
+  assert.equal((await call("/api/reign/context/library",undefined,admin)).status,200);
+  await storage.setSetting("reign_public_availability",JSON.stringify({...snapshot,validUntil:new Date(Date.now()-3600000).toISOString()}));
+  assert.doesNotMatch((await loadContextLibrary("public","Consultation availability")).rendered,/Saturday morning/);
+ }finally{await call("/api/reign/context/availability",undefined,admin,"DELETE");}
+});
+test("Unallowlisted arbitrary settings never enter the context library",async()=>{
+ await storage.setSetting("saci_test_internal_secret","SYNTHETIC-NEVER-RETRIEVE");
+ try {
+  const r=await pool.query("SELECT count(*)::int AS n FROM reign_context_versions WHERE source_key=$1",["saci_test_internal_secret"]);
+  assert.equal(r.rows[0].n,0);
+ }finally{await pool.query("DELETE FROM settings WHERE key=$1",["saci_test_internal_secret"]);}
+});

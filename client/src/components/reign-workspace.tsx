@@ -317,6 +317,7 @@ export default function ReignWorkspace({
         "services",
         "gallery",
         "integrations",
+        "context-library",
         "users",
         "seo",
       ].includes(page)
@@ -381,6 +382,7 @@ export default function ReignWorkspace({
           ["services", "Services", Settings2],
           ["gallery", "Gallery", Image],
           ["integrations", "Integrations", Plug],
+          ["context-library", "Context library", Sparkles],
           ["users", "Team", Users],
           ["seo", "SEO & analytics", Globe],
         ]
@@ -549,6 +551,8 @@ export default function ReignWorkspace({
               <Measurements />
             ) : page === "assistant" ? (
               <Assistant />
+            ) : page === "context-library" ? (
+              admin ? <ContextLibrary /> : <p>Administrator access required.</p>
             ) : (
               <>
                 {page === "integrations" && admin && <IntegrationSetup />}
@@ -3401,4 +3405,41 @@ function IntegrationSetup() {
       ))}
     </section>
   );
+}
+
+function ContextLibrary() {
+  const {run,busy}=useWork();
+  const q=useRows("/api/reign/context/library");
+  const [summary,setSummary]=useState("");
+  const [expiry,setExpiry]=useState("");
+  const data=q.data;
+  return <>
+    <Head title="Context library" eyebrow="REIGN INTELLIGENCE" detail="Live, versioned context from approved website records.">
+      <button className="rw-button" onClick={()=>q.refetch()} disabled={q.isFetching}><RefreshCw size={16}/> Refresh</button>
+    </Head>
+    <section className="rw-panel">
+      <h2>Source inventory</h2>
+      {q.isLoading?<p>Loading context sources…</p>:q.isError?<p role="alert">Could not load the source inventory.</p>:
+        <div className="rw-table-wrap"><table className="rw-table"><thead><tr><th>Source</th><th>Access</th><th>State</th><th>Records</th><th>Last observed</th></tr></thead>
+          <tbody>{(data?.sources||[]).map((s:any)=><tr key={s.kind+":"+s.scope+":"+s.status}>
+            <td>{label(s.kind)}</td><td>{label(s.scope)}</td><td>{label(s.status)}</td><td>{s.count}</td>
+            <td>{s.lastObservedAt?new Date(s.lastObservedAt).toLocaleString():"Unknown"}</td>
+          </tr>)}</tbody></table></div>}
+      <p>Published posts, service edits, visible prices, gallery metadata and supported business settings update automatically. Old versions remain in the history but are excluded from current retrieval.</p>
+    </section>
+    <section className="rw-panel">
+      <h2>Published consultation availability</h2>
+      {data?.availability?<p><strong>Current:</strong> {data.availability.summary} (expires {new Date(data.availability.validUntil).toLocaleString()})</p>:<p>No current published availability. The assistant must not invent openings.</p>}
+      <p>Publish an operational summary only. This does not reserve appointments or connect an external calendar.</p>
+      <form onSubmit={e=>{e.preventDefault(); void run(async()=>{
+        await request("/api/reign/context/availability",{summary:summary.trim(),validUntil:new Date(expiry).toISOString()},"PUT");
+        setSummary("");setExpiry("");
+      },"Availability published and context refreshed.");}}>
+        <Field label="Public availability summary"><textarea value={summary} onChange={e=>setSummary(e.target.value)} maxLength={1000} required/></Field>
+        <Field label="Valid until (local time)"><input type="datetime-local" value={expiry} onChange={e=>setExpiry(e.target.value)} required/></Field>
+        <button type="submit" className="rw-button rw-primary" disabled={busy||!summary.trim()||!expiry}>Publish availability</button>
+        <button type="button" className="rw-button" disabled={busy||!data?.availability} onClick={()=>void run(()=>request("/api/reign/context/availability",undefined,"DELETE"),"Availability withdrawn.")}>Withdraw</button>
+      </form>
+    </section>
+  </>;
 }

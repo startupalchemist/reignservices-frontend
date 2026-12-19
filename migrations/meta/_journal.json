@@ -29,6 +29,13 @@
       "when": 1793818800000,
       "tag": "0003_reign_crm",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797696000000,
+      "tag": "0004_reign_context_library",
+      "breakpoints": true
     }
   ]
 }

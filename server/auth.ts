@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import crypto from "crypto";
 import { storage } from "./storage";
 import type { User } from "@shared/schema";
+import {withContextActor} from "./context-actor";
 
 declare global {
   namespace Express {
@@ -69,7 +70,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
 
   req.user = user;
-  next();
+  withContextActor({id:user.id,role:user.role},()=>next());
 }
 
 export function requireRole(...roles: string[]) {

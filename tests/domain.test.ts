@@ -151,3 +151,32 @@ test("Local context excludes unrelated staff records",()=>{
   assert.match(String(messages[0].content),/Patio/);
   assert.doesNotMatch(String(messages[0].content),/Unrelated Person/);
 });
+
+import {compileContext,groundedLibraryReply,type ContextRecord} from "../server/context-compiler";
+const fixtureContext=(overrides:Partial<ContextRecord>={}):ContextRecord=>({
+  versionId:"1",logicalId:"service:1:public",scope:"public",kind:"service",locator:"/turf",
+  tags:["service","pricing"],content:{title:"Turf installation",description:"Durable synthetic grass",price:"$12 per sq ft"},
+  hash:"fixture-hash",status:"approved",observedAt:"2026-12-01T00:00:00.000Z",validFrom:null,validUntil:null,...overrides
+});
+test("SACI compiler excludes unauthorized, withdrawn and expired sources before ranking",()=>{
+  const publicDoc=fixtureContext();
+  const privateDoc=fixtureContext({versionId:"2",logicalId:"service:1:staff",scope:"staff",content:{title:"Turf",price:"PRIVATE-RATE"}});
+  const withdrawn=fixtureContext({versionId:"3",logicalId:"post:3:public",kind:"blog",status:"withdrawn",content:{title:"Turf",body:"RETRACTED"}});
+  const expired=fixtureContext({versionId:"4",logicalId:"setting:availability:public",kind:"availability",validUntil:"2026-12-01T00:00:00Z",content:{summary:"STALE-SLOT"}});
+  const p=compileContext([privateDoc,withdrawn,expired,publicDoc],"Turf price and availability","public",{now:new Date("2026-12-19T00:00:00Z")});
+  assert.deepEqual(p.manifest.sources.map(s=>s.versionId),["1"]);
+  assert.match(p.rendered,/\$12/);
+  assert.doesNotMatch(p.rendered,/PRIVATE-RATE|RETRACTED|STALE-SLOT/);
+  assert.match(groundedLibraryReply(p,"Turf price")||"",/\$12/);
+});
+test("SACI compiler selects exact version and respects the configured context budget",()=>{
+  const original=fixtureContext();
+  const next=fixtureContext({versionId:"9",hash:"updated",content:{title:"Turf installation",price:"$18 per sq ft"}});
+  const a=compileContext([original],"Turf price","public",{maxChars:600});
+  const b=compileContext([next],"Turf price","public",{maxChars:600});
+  assert.notEqual(a.manifest.hash,b.manifest.hash);
+  assert.match(b.rendered,/\$18/);
+  assert.doesNotMatch(b.rendered,/\$12/);
+  assert.ok(b.manifest.contextChars<=600);
+  assert.equal(compileContext([next],"Pergola price","public").selected.length,0);
+});

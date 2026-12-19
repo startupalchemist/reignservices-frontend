@@ -8,6 +8,9 @@ import { contextGraph } from "./reign-context";
 import { chatModel, getChatInference, localCompletion } from "./chat-inference";
 import { customerConsultationStatusReply, customerRecordReply, staffRecordReply } from "./chat-record-replies";
 import { localChatMessages } from "./local-chat-context";
+import { loadContextLibrary, libraryInventory } from "./context-library";
+import { groundedLibraryReply } from "./context-compiler";
+import { storage } from "./storage";
 import { executeAction, handled, staff, employees, authorizeAction, fail, audit } from "./reign-operations";
 
 const history=z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().trim().min(1).max(12000)}).strict().refine(m=>m.role!=="user"||m.content.length<=3000,"User messages must be at most 3000 characters")).min(1).max(12);
@@ -23,26 +26,67 @@ export function limiter(limit:number,windowMs:number):RequestHandler {
     attempts.set(key,{n:old?old.n+1:1,until:old?.until||now+windowMs});next();
   };
 }
+const availabilityInput=z.object({
+  summary:z.string().trim().min(1).max(1000),
+  validUntil:z.string().datetime({offset:true}).refine(v=>Date.parse(v)>Date.now()&&Date.parse(v)<=Date.now()+31*86400000,"Availability must expire within 31 days")
+}).strict();
+const retrievalQuestion=(messages:{role:string;content:string}[])=>{
+  const turns=messages.filter(m=>m.role==="user").slice(-2);
+  const last=turns.at(-1)?.content||"";
+  // Carry the previous subject only for a short, clearly referential follow-up.
+  return /^(?:how much\??|what about (?:it|price|cost|availability)\??|is it available\??|tell me more\??)$/i.test(last.trim())
+    ? turns.map(m=>m.content).join("\n"):last;
+};
 export function registerAgents(app:Express,inference:typeof getChatInference=getChatInference) {
+  app.get("/api/reign/context/library",...staff,handled(async(_req,res)=>{
+    const compiled=await loadContextLibrary("public","consultation availability");
+    res.json({sources:await libraryInventory(),availability:compiled.selected.find(s=>s.record.kind==="availability")?.record.content||null});
+  }));
+  // Explicit administrator-published snapshot, not a reservation system.
+  app.put("/api/reign/context/availability",...staff,handled(async(req,res)=>{
+    const snapshot=availabilityInput.parse(req.body);
+    await storage.setSetting("reign_public_availability",JSON.stringify(snapshot));
+    res.json({published:snapshot});
+  }));
+  app.delete("/api/reign/context/availability",...staff,handled(async(_req,res)=>{
+    await storage.setSetting("reign_public_availability","");
+    res.json({withdrawn:true});
+  }));
   app.post("/api/sales-agent",limiter(8,60000),handled(async(req,res)=>{
     const messages=history.parse(req.body.messages);
     const graph=await contextGraph();
     const last=messages[messages.length-1];
+    const compiled=await loadContextLibrary("public",retrievalQuestion(messages));
     const status=last.role==="user"?customerConsultationStatusReply(last.content,graph.consultation):null;
-    if(status) return res.json({reply:status,contextVersion:graph.version,consultation:graph.consultation,fallback:false});
+    if(status) {
+      const availability=compiled.selected.find(s=>s.record.kind==="availability");
+      const extra=availability&&/availab|openings?|slots?|when|calendar/i.test(last.content)?
+        "\nPublished availability (not a booking): "+availability.snippet:"";
+      return res.json({reply:status+extra,contextVersion:graph.version,contextManifest:compiled.manifest,consultation:graph.consultation,fallback:false});
+    }
     try{
       const result=await localCompletion(inference,{
         model:chatModel(),max_tokens:220,
-        messages:localChatMessages("You are Reign Services' AI project advisor. Use active services and business facts. Ask one useful question. Offer a free consultation at /contact. Never invent prices, availability or bookings.",messages,{
+        messages:localChatMessages("You are Reign Services' AI project advisor. Answer using the supplied current business and versioned context records. Use an explicit current listed service price only; blogs are education, not price or scheduling authority. Give the relevant source locator. State exactly which fact is missing rather than saying you have no access when records answer the question. Ask one useful question. Offer a free consultation at /contact. Never invent prices, availability or bookings.",messages,{
           business:graph.business,consultation:graph.consultation,
-          services:graph.services.map(({id,...facts})=>facts)
-        }),
+        },compiled.rendered),
       });
       const reply=result.choices[0]?.message.content?.trim();
       if(!reply) throw new Error("Empty inference");
-      res.json({reply,contextVersion:graph.version,consultation:graph.consultation,fallback:false});
+      // If an authorized edit arrived during inference, never return a response grounded
+      // in the old selected versions. Use current records instead of replaying stale facts.
+      const current=await loadContextLibrary("public",retrievalQuestion(messages));
+      const freshGraph=await contextGraph();
+      if(current.manifest.hash!==compiled.manifest.hash||freshGraph.version!==graph.version) {
+        return res.json({reply:groundedLibraryReply(current,last.content)||customerRecordReply(last.content,freshGraph.services),
+          contextVersion:freshGraph.version,contextManifest:current.manifest,consultation:freshGraph.consultation,fallback:true});
+      }
+      const grounded=/\b(?:do not|don't|cannot|can't) have access\b/i.test(reply)?groundedLibraryReply(compiled,last.content):null;
+      res.json({reply:grounded||reply,contextVersion:graph.version,contextManifest:compiled.manifest,consultation:graph.consultation,fallback:!!grounded});
     }catch{
-      res.json({reply:customerRecordReply(messages[messages.length-1].content,graph.services),contextVersion:graph.version,consultation:graph.consultation,fallback:true});
+      const current=await loadContextLibrary("public",retrievalQuestion(messages));
+      const freshGraph=await contextGraph();
+      res.json({reply:groundedLibraryReply(current,last.content)||customerRecordReply(last.content,freshGraph.services),contextVersion:freshGraph.version,contextManifest:current.manifest,consultation:freshGraph.consultation,fallback:true});
     }
   }));
   app.post("/api/operations/agent",...employees,limiter(6,60000),handled(async(req,res)=>{
@@ -58,6 +102,7 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
     const tasks=(await pool.query("SELECT id,project_id,title,status,due_date FROM reign_project_tasks WHERE status<>'complete' ORDER BY due_date NULLS LAST LIMIT 50")).rows;
     const tools={leads:leads.rows,proposals:proposals.rows,measurements:measurements.rows,contacts:crm,deals,projects,tasks};
     if(inference===getChatInference) {
+      const compiled=await loadContextLibrary("staff",retrievalQuestion(messages));
       // Native tool calls are unreliable on this local model. Changes remain in the reviewed workspace controls.
       try {
       const result=await localCompletion(inference,{
@@ -65,13 +110,17 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
         messages:localChatMessages("You are Reign's internal AI advisor. Answer from supplied records. Context may be partial. Never claim to change records. Staff use workspace controls for changes.",messages,{
           business:graph.business,consultation:graph.consultation,
           services:graph.services,rates:graph.rates,...tools
-        }),
+        },compiled.rendered),
       });
       const reply=result.choices[0]?.message.content?.trim();
       if(!reply) fail("Local chat returned an empty response.",503);
-      return res.json({reply,pending:[],contextVersion:graph.version,fallback:false});
+      const current=await loadContextLibrary("staff",retrievalQuestion(messages));
+      if(current.manifest.hash!==compiled.manifest.hash||(await contextGraph(true)).version!==graph.version) {
+        return res.json({reply:"The business records changed while I was preparing the answer. Please ask again so I can use the current versions.",pending:[],contextVersion:(await contextGraph(true)).version,contextManifest:current.manifest,fallback:true});
+      }
+      return res.json({reply,pending:[],contextVersion:graph.version,contextManifest:compiled.manifest,fallback:false});
       } catch {
-        return res.json({reply:staffRecordReply(messages[messages.length-1].content,tools),pending:[],contextVersion:graph.version,fallback:true});
+        return res.json({reply:staffRecordReply(messages[messages.length-1].content,tools),pending:[],contextVersion:graph.version,contextManifest:compiled.manifest,fallback:true});
       }
     }
     const result=await inference().chat.completions.create({

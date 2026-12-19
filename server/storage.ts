@@ -19,6 +19,7 @@ import {
   type GalleryItem, type InsertGalleryItem,
 } from "@shared/schema";
 import { db } from "./db";
+import {contextMutation} from "./context-actor";
 import { eq, desc, and, sql } from "drizzle-orm";
 
 export interface IStorage {
@@ -182,8 +183,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createPost(post: InsertPost & { authorId: number }): Promise<Post> {
-    const [result] = await db.insert(posts).values(post).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.insert(posts).values(post).returning();
+      return result;
+    });
   }
   async getPosts(status?: string): Promise<Post[]> {
     if (status) {
@@ -200,11 +203,15 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
   async updatePost(id: number, data: Partial<Post>): Promise<Post | undefined> {
-    const [result] = await db.update(posts).set({ ...data, updatedAt: new Date() }).where(eq(posts.id, id)).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.update(posts).set({ ...data, updatedAt: new Date() }).where(eq(posts.id, id)).returning();
+      return result;
+    });
   }
   async deletePost(id: number): Promise<void> {
-    await db.delete(posts).where(eq(posts.id, id));
+    return contextMutation(async tx=>{
+      await tx.delete(posts).where(eq(posts.id, id));
+    });
   }
 
   async createSubscriber(sub: InsertSubscriber & { unsubscribeToken: string }): Promise<Subscriber> {
@@ -381,9 +388,11 @@ export class DatabaseStorage implements IStorage {
     return result?.value;
   }
   async setSetting(key: string, value: string): Promise<void> {
-    await db.insert(settings).values({ key, value }).onConflictDoUpdate({
-      target: settings.key,
-      set: { value, updatedAt: new Date() },
+    return contextMutation(async tx=>{
+      await tx.insert(settings).values({ key, value }).onConflictDoUpdate({
+        target: settings.key,
+        set: { value, updatedAt: new Date() },
+      });
     });
   }
   async getLeadSentimentSent(leadId: number): Promise<boolean> {
@@ -402,15 +411,21 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
   async createService(data: InsertService): Promise<Service> {
-    const [result] = await db.insert(services).values(data).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.insert(services).values(data).returning();
+      return result;
+    });
   }
   async updateService(id: number, data: Partial<Service>): Promise<Service | undefined> {
-    const [result] = await db.update(services).set(data).where(eq(services.id, id)).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.update(services).set(data).where(eq(services.id, id)).returning();
+      return result;
+    });
   }
   async deleteService(id: number): Promise<void> {
-    await db.delete(services).where(eq(services.id, id));
+    return contextMutation(async tx=>{
+      await tx.delete(services).where(eq(services.id, id));
+    });
   }
 
   async getPublicGallery(): Promise<{ sections: (GallerySection & { items: GalleryItem[] })[] }> {
@@ -456,15 +471,21 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
   async createGallerySection(data: InsertGallerySection): Promise<GallerySection> {
-    const [result] = await db.insert(gallerySections).values(data).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.insert(gallerySections).values(data).returning();
+      return result;
+    });
   }
   async updateGallerySection(id: number, data: Partial<GallerySection>): Promise<GallerySection | undefined> {
-    const [result] = await db.update(gallerySections).set(data).where(eq(gallerySections.id, id)).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.update(gallerySections).set(data).where(eq(gallerySections.id, id)).returning();
+      return result;
+    });
   }
   async deleteGallerySection(id: number): Promise<void> {
-    await db.delete(gallerySections).where(eq(gallerySections.id, id));
+    return contextMutation(async tx=>{
+      await tx.delete(gallerySections).where(eq(gallerySections.id, id));
+    });
   }
 
   async getGalleryItems(sectionId?: number): Promise<GalleryItem[]> {
@@ -478,15 +499,21 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
   async createGalleryItem(data: InsertGalleryItem): Promise<GalleryItem> {
-    const [result] = await db.insert(galleryItems).values(data).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.insert(galleryItems).values(data).returning();
+      return result;
+    });
   }
   async updateGalleryItem(id: number, data: Partial<GalleryItem>): Promise<GalleryItem | undefined> {
-    const [result] = await db.update(galleryItems).set(data).where(eq(galleryItems.id, id)).returning();
-    return result;
+    return contextMutation(async tx=>{
+      const [result] = await tx.update(galleryItems).set(data).where(eq(galleryItems.id, id)).returning();
+      return result;
+    });
   }
   async deleteGalleryItem(id: number): Promise<void> {
-    await db.delete(galleryItems).where(eq(galleryItems.id, id));
+    return contextMutation(async tx=>{
+      await tx.delete(galleryItems).where(eq(galleryItems.id, id));
+    });
   }
 }
 
