@@ -8,7 +8,7 @@ import { contextGraph } from "./reign-context";
 import { chatModel, getChatInference, localCompletion } from "./chat-inference";
 import { customerConsultationStatusReply, customerRecordReply, staffRecordReply } from "./chat-record-replies";
 import { localChatMessages } from "./local-chat-context";
-import { loadContextLibrary, libraryInventory } from "./context-library";
+import { loadContextLibrary, libraryInventory, librarySourcePage } from "./context-library";
 import { groundedLibraryReply } from "./context-compiler";
 import { storage } from "./storage";
 import { executeAction, handled, staff, employees, authorizeAction, fail, audit } from "./reign-operations";
@@ -38,9 +38,10 @@ const retrievalQuestion=(messages:{role:string;content:string}[])=>{
     ? turns.map(m=>m.content).join("\n"):last;
 };
 export function registerAgents(app:Express,inference:typeof getChatInference=getChatInference) {
-  app.get("/api/reign/context/library",...staff,handled(async(_req,res)=>{
+  app.get("/api/reign/context/library",...staff,handled(async(req,res)=>{
     const compiled=await loadContextLibrary("public","consultation availability");
-    res.json({sources:await libraryInventory(),availability:compiled.selected.find(s=>s.record.kind==="availability")?.record.content||null});
+    const page=z.coerce.number().int().min(1).max(100000).parse(req.query.page??1);
+    res.json({sources:await libraryInventory(),...(await librarySourcePage(page)),availability:compiled.selected.find(s=>s.record.kind==="availability")?.record.content||null});
   }));
   // Explicit administrator-published snapshot, not a reservation system.
   app.put("/api/reign/context/availability",...staff,handled(async(req,res)=>{

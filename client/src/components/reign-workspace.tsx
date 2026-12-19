@@ -3409,7 +3409,8 @@ function IntegrationSetup() {
 
 function ContextLibrary() {
   const {run,busy}=useWork();
-  const q=useRows("/api/reign/context/library");
+  const [page,setPage]=useState(1);
+  const q=useRows("/api/reign/context/library?page="+page);
   const [summary,setSummary]=useState("");
   const [expiry,setExpiry]=useState("");
   const data=q.data;
@@ -3426,6 +3427,21 @@ function ContextLibrary() {
             <td>{s.lastObservedAt?new Date(s.lastObservedAt).toLocaleString():"Unknown"}</td>
           </tr>)}</tbody></table></div>}
       <p>Published posts, service edits, visible prices, gallery metadata and supported business settings update automatically. Old versions remain in the history but are excluded from current retrieval.</p>
+    </section>
+    <section className="rw-panel">
+      <h2>Current source provenance</h2>
+      <div className="rw-table-wrap"><table className="rw-table"><thead><tr><th>Source/version</th><th>Tags</th><th>State</th><th>Observed</th><th>Recorded by</th></tr></thead>
+        <tbody>{(data?.records||[]).map((s:any)=><tr key={s.logicalId}>
+          <td><strong>{s.kind}</strong><div>{s.locator}</div><small>{s.logicalId} · v{s.versionId}{s.previousVersionId?" (replaces v"+s.previousVersionId+")":""}</small></td>
+          <td>{s.tags.join(", ")}</td><td>{label(s.scope)} · {label(s.status)}</td>
+          <td>{new Date(s.observedAt).toLocaleString()}{s.validUntil&&<div>Until {new Date(s.validUntil).toLocaleString()}</div>}</td>
+          <td>{s.actorId?"User #"+s.actorId+" ("+s.actorRole+")":"System/import; user unknown"}</td>
+        </tr>)}</tbody></table></div>
+      <div>
+        <button className="rw-button" disabled={page<=1||q.isFetching} onClick={()=>setPage(p=>p-1)}>Previous</button>
+        <span> Page {page} · {data?.total||0} logical sources </span>
+        <button className="rw-button" disabled={q.isFetching||!data||page*data.pageSize>=data.total} onClick={()=>setPage(p=>p+1)}>Next</button>
+      </div>
     </section>
     <section className="rw-panel">
       <h2>Published consultation availability</h2>

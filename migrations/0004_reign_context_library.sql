@@ -33,6 +33,15 @@ CREATE INDEX reign_context_versions_logical_id ON reign_context_versions (logica
 --> statement-breakpoint
 CREATE INDEX reign_context_versions_scope_stat ON reign_context_versions (scope,status,kind);
 --> statement-breakpoint
+CREATE FUNCTION reign_context_version_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Context versions are append-only; append a new source event rather than editing history';
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER reign_context_versions_immutable BEFORE UPDATE OR DELETE ON reign_context_versions
+  FOR EACH ROW EXECUTE FUNCTION reign_context_version_immutable();
+--> statement-breakpoint
 CREATE FUNCTION reign_context_safe_json(value text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
   RETURN value::jsonb;
@@ -101,7 +110,7 @@ BEGIN
       'isActive',p_row->'is_active','serviceId',p_row->'id'));
     public_live := live AND COALESCE((p_row->>'is_active')::boolean,false);
     PERFORM reign_context_record('service:'||k||':public','public','service',p_table,k,
-      COALESCE(NULLIF(p_row->>'slug',''),'/services'),ARRAY['service','pricing','offerings'],
+      CASE WHEN (p_row->>'slug') ~ '^[a-zA-Z0-9/_-]+$' THEN '/'||ltrim(p_row->>'slug','/') ELSE '/services' END,ARRAY['service','pricing','offerings'],
       doc || CASE WHEN COALESCE((p_row->>'show_price')::boolean,false) THEN jsonb_strip_nulls(jsonb_build_object('price',p_row->'price')) ELSE '{}'::jsonb END,
       public_live,p_operation);
     PERFORM reign_context_record('service:'||k||':staff','staff','service',p_table,k,'services/'||k,

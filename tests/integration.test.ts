@@ -184,10 +184,11 @@ test("Mail configuration failures do not count as sent; attempted newsletters ca
 
 import {loadContextLibrary} from "../server/context-library";
 test("Versioned Reign context follows authorized CMS changes, preserves history and isolates private prices",async()=>{
- const created=await call("/api/services",{title:"SACI pergola",slug:"saci-pergola",description:"Original context text",price:"PRIVATE-OLD",showPrice:false,isActive:true},admin);
+ const created=await call("/api/services",{title:"SACI pergola"},admin);
  assert.equal(created.status,201);
  const id=created.data.id;
  try {
+  assert.equal((await call("/api/services/"+id,{description:"Original context text",price:"PRIVATE-OLD",showPrice:false,isActive:true},admin,"PATCH")).status,200);
   const initial=await loadContextLibrary("public","SACI pergola price");
   assert.match(initial.rendered,/Original context text/);
   assert.doesNotMatch(initial.rendered,/PRIVATE-OLD/);
@@ -199,8 +200,9 @@ test("Versioned Reign context follows authorized CMS changes, preserves history 
   assert.doesNotMatch(fresh.rendered,/Original context text|PRIVATE-OLD/);
   assert.notEqual(initial.manifest.hash,fresh.manifest.hash);
   const history=await pool.query("SELECT id,previous_version_id,status,content_hash,actor_id,actor_role FROM reign_context_versions WHERE logical_id=$1 ORDER BY id",["service:"+id+":public"]);
-  assert.equal(history.rows.length,2);assert.equal(String(history.rows[1].previous_version_id),String(history.rows[0].id));
-  assert.equal(history.rows[1].actor_id,adminId);assert.equal(history.rows[1].actor_role,"admin");
+  assert.equal(history.rows.length,3);assert.equal(String(history.rows[2].previous_version_id),String(history.rows[1].id));
+  assert.equal(history.rows[2].actor_id,adminId);assert.equal(history.rows[2].actor_role,"admin");
+  await assert.rejects(pool.query("UPDATE reign_context_versions SET status=\u0027withdrawn\u0027 WHERE id=$1",[history.rows[1].id]),/append-only/);
   assert.equal((await call("/api/services/"+id,{isActive:false},admin,"PATCH")).status,200);
   assert.ok(!(await loadContextLibrary("public","SACI pergola")).manifest.sources.some(x=>x.logicalId==="service:"+id+":public"));
  }finally{await call("/api/services/"+id,undefined,admin,"DELETE");}
@@ -227,7 +229,8 @@ test("Published availability has a finite validity window; staff-only control an
   const current=await loadContextLibrary("public","Consultation availability");
   assert.match(current.rendered,/Saturday morning/);
   assert.ok(current.manifest.sources.some(s=>s.kind==="availability"&&s.validUntil));
-  assert.equal((await call("/api/reign/context/library",undefined,admin)).status,200);
+  const inventory=await call("/api/reign/context/library",undefined,admin);assert.equal(inventory.status,200);
+  assert.ok(inventory.data.records.some((record:any)=>record.kind==="availability"&&record.hash&&record.actorId===adminId));
   await storage.setSetting("reign_public_availability",JSON.stringify({...snapshot,validUntil:new Date(Date.now()-3600000).toISOString()}));
   assert.doesNotMatch((await loadContextLibrary("public","Consultation availability")).rendered,/Saturday morning/);
  }finally{await call("/api/reign/context/availability",undefined,admin,"DELETE");}

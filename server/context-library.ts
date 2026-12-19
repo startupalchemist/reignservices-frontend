@@ -23,3 +23,17 @@ export async function libraryInventory() {
     GROUP BY v.kind,v.scope,3 ORDER BY v.kind,v.scope,3`);
   return r.rows;
 }
+
+export async function librarySourcePage(page:number) {
+  const pageSize=25,offset=(page-1)*pageSize;
+  const r=await pool.query(`SELECT v.id::text AS "versionId",v.logical_id AS "logicalId",v.scope,v.kind,
+    v.source_table AS "sourceTable",v.source_key AS "sourceKey",v.source_locator AS locator,v.tags,
+    v.content_hash AS hash,CASE WHEN v.status='approved' AND v.valid_until<=clock_timestamp() THEN 'expired' ELSE v.status END AS status,
+    v.observed_at AS "observedAt",v.valid_from AS "validFrom",v.valid_until AS "validUntil",
+    v.source_updated_at AS "sourceUpdatedAt",v.actor_id AS "actorId",v.actor_role AS "actorRole",
+    v.previous_version_id::text AS "previousVersionId"
+    FROM reign_context_heads h JOIN reign_context_versions v ON v.id=h.version_id
+    ORDER BY v.observed_at DESC,v.id DESC LIMIT $1 OFFSET $2`,[pageSize,offset]);
+  const n=await pool.query("SELECT count(*)::int AS count FROM reign_context_heads");
+  return {records:r.rows,page,pageSize,total:n.rows[0].count};
+}
