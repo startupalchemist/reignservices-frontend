@@ -2,6 +2,12 @@ type Service={title:string;description:string;slug:string};
 const stop=new Set(["what","your","you","are","the","for","and","with","offer","offers","services","service","about","have","can","does","how","our","need","want","reign"]);
 const words=(s:string)=>new Set((s.toLowerCase().match(/[a-z0-9]{3,}/g)||[]).filter(w=>!stop.has(w)));
 const clean=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+// Consultation requests are not bookings. Chat has no calendar or booking tool.
+export function customerConsultationStatusReply(question:string,consultation:{url:string}):string|null {
+  if(!/\b(?:consultations?|appointments?|site visits?)\b/i.test(question)) return null;
+  if(!/\b(?:book(?:ed|ing)?|schedul(?:e|ed|ing)|confirm(?:ed|ation)?|availab(?:le|ility)|openings?|time slots?|when (?:can|could) (?:i|we))\b/i.test(question)) return null;
+  return "Chat can't schedule or confirm an appointment. Use " + consultation.url + " to request a free consultation. The Reign team will confirm availability and whether you're booked.";
+}
 export function customerRecordReply(question:string,services:Service[]) {
   const q=words(question);
   const matches=services.map(s=>({s,score:[...words(s.title+" "+s.slug.replace(/-/g," "))].filter(w=>q.has(w)).length}))
