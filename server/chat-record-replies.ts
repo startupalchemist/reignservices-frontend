@@ -14,7 +14,8 @@ export function customerRecordReply(question:string,services:Service[]) {
 }
 export function staffRecordReply(question:string,records:Record<string,unknown[]>,now=new Date()):string {
   const q=question.toLowerCase();
-  const key=/follow.?up/.test(q)?"contacts":/\b(tasks?|due)\b/.test(q)?"tasks":/\b(deals?|pipeline)\b/.test(q)?"deals":/\bprojects?\b/.test(q)?"projects":null;
+  // A date qualifier must not take priority over an explicit record type.
+  const key=/follow.?up/.test(q)?"contacts":/\btasks?\b/.test(q)?"tasks":/\b(deals?|pipeline)\b/.test(q)?"deals":/\bprojects?\b/.test(q)?"projects":/\bdue\b/.test(q)?"tasks":null;
   if(!key) return "Local AI is busy or unavailable. Please use the workspace records for this question, or ask about recent follow-ups, tasks, deals, or projects.";
   let rows=(records[key]||[]) as Record<string,unknown>[];
   if(key==="contacts") rows=rows.filter(r=>r.next_follow_up_at!=null);
