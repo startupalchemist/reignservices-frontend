@@ -102,7 +102,7 @@ test("Mapbox export keeps its attribution strip above markup and tenant branding
 });
 
 import {createChatGate} from "../server/chat-gate";
-import {customerRecordReply,staffRecordReply} from "../server/chat-record-replies";
+import {customerConsultationStatusReply,customerRecordReply,staffRecordReply} from "../server/chat-record-replies";
 import {localChatMessages} from "../server/local-chat-context";
 
 test("Local chat queue releases after failure and rejects overflow",async()=>{
@@ -132,6 +132,17 @@ test("Staff fallback honors explicit record types before due-date qualifiers",()
   assert.match(staffRecordReply("What project tasks are due today?",records,now),/Synthetic inspection task/);
   assert.match(staffRecordReply("What deals are due today?",records,now),/Synthetic open deal/);
   assert.match(staffRecordReply("What is due today?",records,now),/Synthetic inspection task/);
+});
+test("Consultation status directs to the public form without confirming a booking",()=>{
+  const consultation={url:"/contact"};
+  const reply=customerConsultationStatusReply("I am in Fort Worth. Is my free consultation actually booked if I ask you to book it here?",consultation);
+  assert.match(reply||"",/can't schedule or confirm/);
+  assert.match(reply||"",/\/contact.*team will confirm availability/);
+  assert.ok(customerConsultationStatusReply("Any appointment slots available this Friday?",consultation));
+  assert.ok(customerConsultationStatusReply("Can you book a site visit for me here?",consultation));
+  assert.equal(customerConsultationStatusReply("Is artificial turf available?",consultation),null);
+  assert.equal(customerConsultationStatusReply("What happens during a free consultation?",consultation),null);
+  assert.equal(customerConsultationStatusReply("Show me photos of patio projects",consultation),null);
 });
 test("Local context excludes unrelated staff records",()=>{
   const messages=localChatMessages("Answer",[{role:"user",content:"Tell me about patio"}],{
