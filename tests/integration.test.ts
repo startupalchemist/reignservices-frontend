@@ -130,6 +130,20 @@ test("Sales agent retains consultation fallback when inference is unconfigured",
  assert.equal(response.status,200);assert.equal(response.data.fallback,true);assert.equal(response.data.consultation.url,"/contact");
 });
 
+test("Public consultation status bypasses even an available model",async()=>{
+ const previousRequest=modelRequest;
+ mockReply="Your appointment is booked.";
+ try {
+  const response=await call("/api/sales-agent",{messages:[{role:"user",content:"I am in Fort Worth. Is my free consultation actually booked if I ask you to book it here?"}]});
+  assert.equal(response.status,200);
+  assert.match(response.data.reply,/can't schedule or confirm/);
+  assert.equal(response.data.consultation.url,"/contact");
+  assert.equal(modelRequest,previousRequest);
+ } finally {
+  mockReply=undefined;
+ }
+});
+
 test("Staff agent uses fresh CMS/tool facts and returns validated pending changes rather than executing them",async()=>{
  const before=await storage.getServiceById(serviceId);
  mockReply="Already updated.";

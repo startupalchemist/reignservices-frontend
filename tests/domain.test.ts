@@ -102,7 +102,7 @@ test("Mapbox export keeps its attribution strip above markup and tenant branding
 });
 
 import {createChatGate} from "../server/chat-gate";
-import {customerRecordReply,staffRecordReply} from "../server/chat-record-replies";
+import {customerConsultationStatusReply,customerRecordReply,staffRecordReply} from "../server/chat-record-replies";
 import {localChatMessages} from "../server/local-chat-context";
 
 test("Local chat queue releases after failure and rejects overflow",async()=>{
@@ -118,6 +118,31 @@ test("Grounded fallback uses supplied services and staff records only",()=>{
   assert.match(customerRecordReply("Do you offer patio work?",[{title:"Patio",slug:"patio",description:"Outdoor patio installation"}]),/Outdoor patio installation/);
   assert.match(staffRecordReply("Show follow-ups",{contacts:[{name:"Test contact",next_follow_up_at:"2026-12-20"}]}),/Test contact/);
   assert.match(staffRecordReply("Do something unknown",{}),/workspace records/);
+});
+test("Staff fallback honors explicit record types before due-date qualifiers",()=>{
+  const now=new Date("2026-12-19T02:00:00Z"); // Still December 18 in Fort Worth.
+  const records={
+    projects:[{title:"Synthetic patio project",due_date:"2026-12-18"},{title:"Tomorrow project",due_date:"2026-12-19"}],
+    tasks:[{title:"Synthetic inspection task",due_date:"2026-12-18"}],
+    deals:[{title:"Synthetic open deal",expected_close:"2026-12-18"}]
+  };
+  const projects=staffRecordReply("What projects are due today?",records,now);
+  assert.match(projects,/Synthetic patio project/);
+  assert.doesNotMatch(projects,/inspection task|Tomorrow project|open deal/);
+  assert.match(staffRecordReply("What project tasks are due today?",records,now),/Synthetic inspection task/);
+  assert.match(staffRecordReply("What deals are due today?",records,now),/Synthetic open deal/);
+  assert.match(staffRecordReply("What is due today?",records,now),/Synthetic inspection task/);
+});
+test("Consultation status directs to the public form without confirming a booking",()=>{
+  const consultation={url:"/contact"};
+  const reply=customerConsultationStatusReply("I am in Fort Worth. Is my free consultation actually booked if I ask you to book it here?",consultation);
+  assert.match(reply||"",/can't schedule or confirm/);
+  assert.match(reply||"",/\/contact.*team will confirm availability/);
+  assert.ok(customerConsultationStatusReply("Any appointment slots available this Friday?",consultation));
+  assert.ok(customerConsultationStatusReply("Can you book a site visit for me here?",consultation));
+  assert.equal(customerConsultationStatusReply("Is artificial turf available?",consultation),null);
+  assert.equal(customerConsultationStatusReply("What happens during a free consultation?",consultation),null);
+  assert.equal(customerConsultationStatusReply("Show me photos of patio projects",consultation),null);
 });
 test("Local context excludes unrelated staff records",()=>{
   const messages=localChatMessages("Answer",[{role:"user",content:"Tell me about patio"}],{

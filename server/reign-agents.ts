@@ -6,7 +6,7 @@ import {agentTools,actionFromTool} from "./agent-tools";
 import {parseModelJson} from "./model-json";
 import { contextGraph } from "./reign-context";
 import { chatModel, getChatInference, localCompletion } from "./chat-inference";
-import { customerRecordReply, staffRecordReply } from "./chat-record-replies";
+import { customerConsultationStatusReply, customerRecordReply, staffRecordReply } from "./chat-record-replies";
 import { localChatMessages } from "./local-chat-context";
 import { executeAction, handled, staff, employees, authorizeAction, fail, audit } from "./reign-operations";
 
@@ -27,6 +27,9 @@ export function registerAgents(app:Express,inference:typeof getChatInference=get
   app.post("/api/sales-agent",limiter(8,60000),handled(async(req,res)=>{
     const messages=history.parse(req.body.messages);
     const graph=await contextGraph();
+    const last=messages[messages.length-1];
+    const status=last.role==="user"?customerConsultationStatusReply(last.content,graph.consultation):null;
+    if(status) return res.json({reply:status,contextVersion:graph.version,consultation:graph.consultation,fallback:false});
     try{
       const result=await localCompletion(inference,{
         model:chatModel(),max_tokens:220,
