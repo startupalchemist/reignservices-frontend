@@ -1,0 +1,133 @@
+openapi: 3.0.3
+info:
+  title: Scheduling API
+  version: 0.1.0
+  description: Tenant-scoped scheduling. The host supplies tenant identity and authorization.
+servers:
+  - url: /api/scheduling
+paths:
+  /resources:
+    get:
+      summary: List appointment types
+      responses:
+        '200':
+          description: Resource list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Resource'}
+  /availability:
+    get:
+      summary: List available UTC start times
+      parameters:
+        - {name: resourceId, in: query, required: true, schema: {type: string}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: Available times, up to 31 days per request
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: string, format: date-time}
+        '400': {description: Invalid range}
+  /bookings:
+    post:
+      summary: Reserve an available time
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, start, requestKey, name, email]
+              properties:
+                resourceId: {type: string}
+                start: {type: string, format: date-time}
+                requestKey: {type: string, format: uuid}
+                name: {type: string, maxLength: 120}
+                email: {type: string, format: email}
+      responses:
+        '200':
+          description: Confirmed booking reference
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  status: {type: string}
+        '400': {description: Invalid input}
+        '409': {description: Time unavailable or request key reused}
+        '429': {description: Rate limited}
+  /manage/resources:
+    post:
+      summary: Create an appointment type
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Resource'}
+      responses:
+        '200': {description: Resource}
+        '403': {description: Forbidden}
+  /manage/windows:
+    get:
+      summary: List availability windows
+      security: [{session: []}]
+      responses:
+        '200': {description: Windows}
+    post:
+      summary: Publish an availability window
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, start, end]
+              properties:
+                resourceId: {type: string}
+                start: {type: string, format: date-time}
+                end: {type: string, format: date-time}
+      responses:
+        '200': {description: Window created}
+        '409': {description: Overlapping window or missing resource}
+  /manage/windows/{id}:
+    delete:
+      summary: Withdraw availability window
+      security: [{session: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Removed}
+  /manage/bookings:
+    get:
+      summary: List recent appointments
+      security: [{session: []}]
+      responses:
+        '200': {description: Staff booking records}
+  /manage/bookings/{id}/cancel:
+    post:
+      summary: Cancel appointment
+      security: [{session: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Cancelled}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: ds_session}
+  schemas:
+    Resource:
+      type: object
+      required: [id, label, durationMinutes, timeZone]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        durationMinutes: {type: integer, minimum: 5, maximum: 480}
+        timeZone: {type: string, description: IANA timezone}

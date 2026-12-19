@@ -242,3 +242,28 @@ test("Unallowlisted arbitrary settings never enter the context library",async()=
   assert.equal(r.rows[0].n,0);
  }finally{await pool.query("DELETE FROM settings WHERE key=$1",["saci_test_internal_secret"]);}
 });
+
+import {SchedulingStore} from "../server/scheduling/core";
+test("Scheduling serializes competing bookings and isolates tenants",async()=>{
+ const a=new SchedulingStore(pool,"scheduling-test-a"),b=new SchedulingStore(pool,"scheduling-test-b");
+ const start=new Date(Date.now()+86400000).toISOString(),end=new Date(Date.parse(start)+3600000).toISOString();
+ try{
+  await a.saveResource({id:"demo",label:"Consultation",durationMinutes:30,timeZone:"America/Chicago"});
+  await a.addWindow({resourceId:"demo",start,end});
+  assert.equal((await b.resources()).length,0);
+  const req=()=>({resourceId:"demo",start,requestKey:crypto.randomUUID(),name:"Test",email:"test@example.invalid"});
+  const requests=[req(),req()];
+  const results=await Promise.allSettled(requests.map(r=>a.book(r)));
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  const win=results.findIndex(r=>r.status==="fulfilled");
+  const booking=await a.book(requests[win]);
+  assert.equal(booking.status,"confirmed");
+  assert.equal((await b.bookings()).length,0);
+  await a.cancel(booking.id);
+  assert.equal((await a.availability("demo",start,end)).length,2);
+ }finally{
+  await pool.query("DELETE FROM scheduling_bookings WHERE tenant=$1",["scheduling-test-a"]);
+  await pool.query("DELETE FROM scheduling_windows WHERE tenant=$1",["scheduling-test-a"]);
+  await pool.query("DELETE FROM scheduling_resources WHERE tenant=$1",["scheduling-test-a"]);
+ }
+});

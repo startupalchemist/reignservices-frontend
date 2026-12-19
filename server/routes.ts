@@ -1,3 +1,4 @@
+import {registerReignScheduling} from "./reign-scheduling";
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -140,6 +141,7 @@ export async function registerRoutes(
   registerCRM(app,fireWebhooks);
   registerSitePlans(app);
   registerAgents(app);
+  registerReignScheduling(app);
 
   // ─── Auth Routes ───────────────────────────────────────────────
 

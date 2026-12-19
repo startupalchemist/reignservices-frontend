@@ -1,0 +1,23 @@
+.sw-scheduler{--sw-bg:#14151c;--sw-line:#343644;--sw-accent:#a493ff;background:var(--sw-bg);color:#f6f5ff;border:1px solid var(--sw-line);border-radius:20px;padding:clamp(18px,4vw,36px);font-family:inherit;max-width:1000px;margin:0 auto}
+.sw-scheduler h2{font-size:clamp(24px,4vw,38px);font-weight:650;letter-spacing:-.04em;margin:0 0 18px}
+.sw-scheduler h3{font-size:19px;font-weight:600;margin:18px 0 8px}
+.sw-kicker{text-transform:uppercase;letter-spacing:.16em;font-size:11px;color:var(--sw-accent);margin-bottom:8px}
+.sw-scheduler p{color:#bdbdcc;margin:8px 0}
+.sw-scheduler label{display:flex;flex-direction:column;gap:7px;font-size:14px;margin:12px 0}
+.sw-scheduler input,.sw-scheduler select{background:#20212b;color:#fff;border:1px solid var(--sw-line);border-radius:9px;padding:10px 12px;min-width:0}
+.sw-scheduler button{color:inherit;border:1px solid var(--sw-line);background:#22232e;border-radius:9px;padding:9px 13px;cursor:pointer}
+.sw-scheduler button:focus-visible,.sw-scheduler input:focus-visible,.sw-scheduler select:focus-visible{outline:2px solid var(--sw-accent);outline-offset:2px}
+.sw-scheduler button:disabled{cursor:default;opacity:.4}
+.sw-scheduler .sw-primary,.sw-scheduler button[aria-pressed=true]{background:#7555e9;color:white;border-color:#a493ff}
+.sw-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;margin:22px 0}
+.sw-month{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.sw-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.sw-grid span{font-size:12px;color:#bdbdcc;padding:5px 0}
+.sw-grid button{padding:10px 0}
+.sw-grid button:disabled{background:transparent;border-color:transparent;opacity:.35}
+.sw-times{border-left:1px solid var(--sw-line);padding-left:20px}
+.sw-times button{display:block;width:100%;margin:6px 0}
+.sw-scheduler form{border-top:1px solid var(--sw-line);padding:12px 0}
+.sw-notice{padding:10px;border:1px solid var(--sw-line);border-radius:8px}
+.sw-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--sw-line)}
+@media(max-width:650px){.sw-layout{grid-template-columns:1fr}.sw-times{border-left:0;border-top:1px solid var(--sw-line);padding:10px 0}}

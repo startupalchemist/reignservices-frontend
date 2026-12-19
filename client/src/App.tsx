@@ -11,6 +11,7 @@ import SalesAgent from "@/components/reign-agent";
 import Home from "@/pages/home";
 import NotFound from "@/pages/not-found";
 
+const Schedule = lazy(() => import("@/pages/schedule"));
 const CustomerPortal = lazy(() => import("@/pages/customer-portal"));
 const Services = lazy(() => import("@/pages/services"));
 const About = lazy(() => import("@/pages/about"));
@@ -48,6 +49,7 @@ function Router() {
         <Route path="/about" component={About} />
         <Route path="/faq" component={FAQ} />
         <Route path="/contact" component={Contact} />
+        <Route path="/schedule" component={Schedule} />
         <Route path="/portal" component={CustomerPortal} />
         <Route path="/admin" component={Admin} />
         <Route path="/login" component={Login} />
