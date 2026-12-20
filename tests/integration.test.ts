@@ -258,8 +258,11 @@ test("Scheduling serializes competing bookings and isolates tenants",async()=>{
   const win=results.findIndex(r=>r.status==="fulfilled");
   const booking=await a.book(requests[win]);
   assert.equal(booking.status,"confirmed");
-  assert.equal((await b.bookings()).length,0);
+  assert.equal((await b.bookings()).items.length,0);
   await a.cancel(booking.id);
+  await assert.rejects(a.book(requests[win]),/cancelled/);
+  assert.equal((await a.bookings(1,1)).total,1);
+  assert.equal((await a.bookings(2,1)).items.length,0);
   assert.equal((await a.availability("demo",start,end)).length,2);
  }finally{
   await pool.query("DELETE FROM scheduling_bookings WHERE tenant=$1",["scheduling-test-a"]);

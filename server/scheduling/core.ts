@@ -1,5 +1,5 @@
 import {z} from "zod";
-import type {Pool} from "pg";
+import type {Pool,PoolClient} from "pg";
 
 const identifier=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 export const instant=z.string().datetime({offset:true});
@@ -25,6 +25,7 @@ export function slots(windows:Window[],busy:Window[],duration:number,from:number
 }
 type Queryable={query:(sql:string,values?:any[])=>Promise<{rows:any[];rowCount:number|null}>};
 export class SchedulingStore {
+  private activeTransactions=0;
   constructor(private pool:Pool,private tenant:string){if(!tenant)throw Error("Tenant required")}
   async resources(){return (await this.pool.query("SELECT id,label,duration_minutes AS \"durationMinutes\",time_zone AS \"timeZone\" FROM scheduling_resources WHERE tenant=$1 ORDER BY label",[this.tenant])).rows}
   async saveResource(raw:unknown){
@@ -34,11 +35,24 @@ export class SchedulingStore {
     // Duration is fixed after creation, so existing bookings retain their meaning.
     return (await this.resources()).find(r=>r.id===v.id);
   }
-  private async lock(c:Queryable,id:string){await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[JSON.stringify([this.tenant,id])])}
+  private async lock(c:Queryable,id:string){
+    const r=await c.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired",[JSON.stringify(["scheduling-resource",this.tenant,id])]);
+    if(!r.rows[0].acquired) throw new SchedulingError(503,"Schedule is busy. Retry the same request.");
+  }
   private async transaction<T>(fn:(c:Queryable)=>Promise<T>):Promise<T>{
-    const c=await this.pool.connect();
-    try{await c.query("BEGIN");const r=await fn(c);await c.query("COMMIT");return r}
-    catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}
+    // Fail fast so scheduling lock contention cannot occupy the shared pool.
+    if(this.activeTransactions>=1) throw new SchedulingError(503,"Schedule is busy. Retry the same request.");
+    this.activeTransactions++;
+    let c:PoolClient|undefined;
+    try{
+      c=await this.pool.connect();
+      await c.query("BEGIN");const r=await fn(c);await c.query("COMMIT");return r;
+    }catch(e){
+      if(c) await c.query("ROLLBACK").catch(()=>{});
+      const pg=e as {code?:string;constraint?:string};
+      if(pg.code==="23505"&&pg.constraint==="scheduling_bookings_tenant_request_key_key") throw new SchedulingError(409,"Request key already used");
+      throw e;
+    }finally{c?.release();this.activeTransactions--}
   }
   async addWindow(raw:unknown){
     const v=windowInput.parse(raw);
@@ -66,7 +80,7 @@ export class SchedulingStore {
     const res=await c.query("SELECT duration_minutes FROM scheduling_resources WHERE tenant=$1 AND id=$2",[this.tenant,id]);
     if(!res.rowCount)throw new SchedulingError(404,"Resource not found");
     const w=await c.query("SELECT starts_at AS start,ends_at AS \"end\" FROM scheduling_windows WHERE tenant=$1 AND resource_id=$2 AND starts_at<$4 AND ends_at>$3",[this.tenant,id,from,to]);
-    const b=await c.query("SELECT starts_at AS start,ends_at AS \"end\" FROM scheduling_bookings WHERE tenant=$1 AND resource_id=$2 AND status='confirmed' AND starts_at<$4 AND ends_at>$3",[this.tenant,id,from,to]);
+    const b=await c.query("SELECT starts_at AS start,ends_at AS \"end\" FROM scheduling_bookings WHERE tenant=$1 AND resource_id=$2 AND status='confirmed' AND starts_at<$4 AND ends_at>$3",[this.tenant,id,from,new Date(Date.parse(to)+res.rows[0].duration_minutes*60000).toISOString()]);
     const normalize=(rows:any[])=>rows.map(r=>({start:new Date(r.start).toISOString(),end:new Date(r.end).toISOString()}));
     return slots(normalize(w.rows),normalize(b.rows),res.rows[0].duration_minutes,Date.parse(from),Date.parse(to));
   }
@@ -79,6 +93,7 @@ export class SchedulingStore {
       if(existing.rowCount){
         const e=existing.rows[0];
         if(e.resource_id!==v.resourceId||new Date(e.starts_at).getTime()!==Date.parse(v.start)||e.contact_name!==v.name||e.contact_email!==v.email)throw new SchedulingError(409,"Request key already used");
+        if(e.status!=="confirmed") throw new SchedulingError(409,"Original booking was cancelled");
         return {id:e.id,status:e.status};
       }
       const from=new Date(v.start).toISOString(),to=new Date(Date.parse(from)+86400000).toISOString();
@@ -89,7 +104,16 @@ export class SchedulingStore {
       return r.rows[0];
     });
   }
-  async bookings(){return (await this.pool.query("SELECT id,resource_id AS \"resourceId\",starts_at AS start,ends_at AS \"end\",contact_name AS name,contact_email AS email,status FROM scheduling_bookings WHERE tenant=$1 ORDER BY starts_at DESC LIMIT 200",[this.tenant])).rows}
+  async bookings(page=1,pageSize=50){
+    if(!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100) throw new SchedulingError(400,"Invalid pagination");
+    const [rows,total]=await Promise.all([
+      this.pool.query(`SELECT id,resource_id AS "resourceId",starts_at AS start,ends_at AS "end",contact_name AS name,contact_email AS email,status
+        FROM scheduling_bookings WHERE tenant=$1
+        ORDER BY (status='confirmed' AND starts_at>=now()) DESC,starts_at ASC,id ASC LIMIT $2 OFFSET $3`,[this.tenant,pageSize,(page-1)*pageSize]),
+      this.pool.query("SELECT count(*)::int AS n FROM scheduling_bookings WHERE tenant=$1",[this.tenant])
+    ]);
+    return {items:rows.rows,total:total.rows[0].n,page,pageSize};
+  }
   async cancel(id:string){
     return this.transaction(async c=>{
       const r=await c.query("SELECT resource_id FROM scheduling_bookings WHERE tenant=$1 AND id=$2",[this.tenant,id]);

@@ -20,7 +20,7 @@ export function schedulingRouter(store:SchedulingStore,authorize:RequestHandler[
   router.post("/manage/resources",authorize,handle(req=>store.saveResource(req.body)));
   router.post("/manage/windows",authorize,handle(req=>store.addWindow(req.body)));
   router.delete("/manage/windows/:id",authorize,handle(async req=>{await store.removeWindow(z.string().uuid().parse(req.params.id));return {removed:true}}));
-  router.get("/manage/bookings",authorize,handle(()=>store.bookings()));
+  router.get("/manage/bookings",authorize,handle(req=>store.bookings(z.coerce.number().int().min(1).max(100000).parse(req.query.page??1),z.coerce.number().int().min(1).max(100).parse(req.query.pageSize??50))));
   router.post("/manage/bookings/:id/cancel",authorize,handle(async req=>{await store.cancel(z.string().uuid().parse(req.params.id));return {cancelled:true}}));
   return router;
 }
