@@ -1,3 +1,4 @@
+import {Scheduler} from "./scheduling/Scheduler";
 import {
   createContext,
   cloneElement,
@@ -318,6 +319,7 @@ export default function ReignWorkspace({
         "gallery",
         "integrations",
         "context-library",
+        "scheduling",
         "users",
         "seo",
       ].includes(page)
@@ -383,6 +385,7 @@ export default function ReignWorkspace({
           ["gallery", "Gallery", Image],
           ["integrations", "Integrations", Plug],
           ["context-library", "Context library", Sparkles],
+          ["scheduling", "Scheduling", CalendarDays],
           ["users", "Team", Users],
           ["seo", "SEO & analytics", Globe],
         ]
@@ -551,6 +554,8 @@ export default function ReignWorkspace({
               <Measurements />
             ) : page === "assistant" ? (
               <Assistant />
+            ) : page === "scheduling" ? (
+              admin ? <Scheduler endpoint="/api/scheduling" mode="manage"/> : <p>Administrator access required.</p>
             ) : page === "context-library" ? (
               admin ? <ContextLibrary /> : <p>Administrator access required.</p>
             ) : (
